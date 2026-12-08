@@ -93,9 +93,6 @@ services:
       - ../shared/db-server/import:/root/graphdb-import:ro
       - db-server:/opt/graphdb/home
 
-  # Authenticating reverse proxy in front of db-server. Nginx routes public requests to /services/db-server/ through it,
-  # so only users logged in Keycloak can reach db-server from outside. Services inside the compose network keep
-  # accessing db-server directly at http://db-server:7200 without authentication.
   db-server-auth:
     image: quay.io/oauth2-proxy/oauth2-proxy:latest
     container_name: ${RECORD_SET_NAME:-rm}-db-server-auth
@@ -128,8 +125,6 @@ services:
       OAUTH2_PROXY_COOKIE_NAME: "_${RECORD_SET_NAME:-rm}_db_server_auth"
       OAUTH2_PROXY_COOKIE_SECRET: "${DB_SERVER_AUTH_COOKIE_SECRET:?Set DB_SERVER_AUTH_COOKIE_SECRET in .env}"
       OAUTH2_PROXY_COOKIE_SECURE: "${DB_SERVER_AUTH_COOKIE_SECURE:-false}"
-      # Logout from Keycloak removes the proxy session immediately (front-channel logout of the db-server client).
-      # Sessions ended in other ways (e.g. deleted in Keycloak admin console) are detected on the first request after this period.
       OAUTH2_PROXY_COOKIE_REFRESH: "${DB_SERVER_AUTH_SESSION_CHECK_PERIOD:-1m}"
 
   auth-server-db:
