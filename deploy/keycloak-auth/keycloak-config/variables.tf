@@ -25,3 +25,18 @@ variable "kc_access_token_lifespan" {
   type        = string
   default     = "5m"
 }
+variable "auth_proxy_client_secret" {
+  description = "Client secret of the auth-proxy Keycloak client used by auth-proxy"
+  type        = string
+  sensitive   = true
+}
+
+variable "auth_proxy_redirect_url" {
+  description = "Public OAuth2 callback URL of auth-proxy"
+  type        = string
+}
+
+variable "auth_proxy_sign_out_url" {
+  description = "Public sign out URL of auth-proxy, called by Keycloak front-channel logout"
+  type        = string
+}

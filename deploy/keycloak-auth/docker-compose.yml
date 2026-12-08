@@ -10,6 +10,7 @@ services:
       - record-manager-server
       - s-pipes-engine
       - db-server
+      - auth-proxy
       - auth-server
     environment:
       NGINX_ENVSUBST_OUTPUT_DIR: /etc/nginx
@@ -18,7 +19,6 @@ services:
       RECORD_MANAGER_PATH: "${RECORD_MANAGER_PATH:-/record-manager}"
       ANALYTICS_PATH: "${ANALYTICS_PATH:-/statistics}"
       INTERNAL_RECORD_MANAGER_SERVER_SERVICE: "${INTERNAL_RECORD_MANAGER_SERVER_SERVICE:-http://record-manager-server:8080}"
-      INTERNAL_SPIPES_ENGINE_SERVICE: "${INTERNAL_SPIPES_ENGINE_SERVICE:-http://s-pipes-engine:8080}"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/templates/nginx.conf.template:ro
       - ../shared/nginx/error.html:/usr/share/nginx/html/error.html:ro
@@ -92,6 +92,47 @@ services:
       - ../shared/db-server/import:/root/graphdb-import:ro
       - db-server:/opt/graphdb/home
 
+  # Authenticating reverse proxy (oauth2-proxy) in front of db-server and s-pipes-engine. Nginx routes public requests to
+  # /services/db-server/ and /services/s-pipes/ through it, so only users logged in Keycloak can reach these services
+  # from outside. Services inside the compose network keep accessing them directly without authentication.
+  auth-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:latest
+    container_name: ${RECORD_SET_NAME:-rm}-auth-proxy
+    expose:
+      - "4180"
+    restart: always
+    depends_on:
+      - db-server
+      - s-pipes-engine
+      - auth-server
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: "0.0.0.0:4180"
+      # Routed by path prefix (the longest wins), the path is forwarded unchanged: /s-pipes/... goes to s-pipes-engine,
+      # anything else to db-server (nginx cuts off /services/db-server).
+      OAUTH2_PROXY_UPSTREAMS: "http://db-server:7200/,${INTERNAL_SPIPES_ENGINE_SERVICE:-http://s-pipes-engine:8080}/s-pipes/"
+      OAUTH2_PROXY_REVERSE_PROXY: "true"
+      OAUTH2_PROXY_PROVIDER: "keycloak-oidc"
+      OAUTH2_PROXY_CLIENT_ID: "auth-proxy"
+      OAUTH2_PROXY_CLIENT_SECRET: "${AUTH_PROXY_CLIENT_SECRET:?Set AUTH_PROXY_CLIENT_SECRET in .env}"
+      OAUTH2_PROXY_REDIRECT_URL: "${PUBLIC_ORIGIN:-http://localhost:${INTERNAL_HOST_PORT:-1235}}${APP_ROOT_PATH:-}/services/auth-proxy/oauth2/callback"
+      # Issuer is the public Keycloak URL (as in tokens); the other endpoints are called internally (browser login uses the public one).
+      OAUTH2_PROXY_SKIP_OIDC_DISCOVERY: "true"
+      OAUTH2_PROXY_OIDC_ISSUER_URL: "${PUBLIC_ORIGIN:-http://localhost:${INTERNAL_HOST_PORT:-1235}}${APP_ROOT_PATH:-}/services/auth/realms/${KC_REALM:-record-manager}"
+      OAUTH2_PROXY_LOGIN_URL: "${PUBLIC_ORIGIN:-http://localhost:${INTERNAL_HOST_PORT:-1235}}${APP_ROOT_PATH:-}/services/auth/realms/${KC_REALM:-record-manager}/protocol/openid-connect/auth"
+      OAUTH2_PROXY_REDEEM_URL: "http://auth-server:8080/realms/${KC_REALM:-record-manager}/protocol/openid-connect/token"
+      OAUTH2_PROXY_OIDC_JWKS_URL: "http://auth-server:8080/realms/${KC_REALM:-record-manager}/protocol/openid-connect/certs"
+      OAUTH2_PROXY_SCOPE: "openid profile email"
+      # Any user logged in Keycloak is allowed (users need not have a verified e-mail).
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_OIDC_EMAIL_CLAIM: "preferred_username"
+      OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL: "true"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      OAUTH2_PROXY_COOKIE_NAME: "_${RECORD_SET_NAME:-rm}_auth_proxy"
+      OAUTH2_PROXY_COOKIE_SECRET: "${AUTH_PROXY_COOKIE_SECRET:?Set AUTH_PROXY_COOKIE_SECRET in .env}"
+      OAUTH2_PROXY_COOKIE_SECURE: "${AUTH_PROXY_COOKIE_SECURE:-false}"
+      OAUTH2_PROXY_COOKIE_REFRESH: "${AUTH_PROXY_SESSION_CHECK_PERIOD:-1m}"
+      OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS: "${AUTH_PROXY_ALLOW_BEARER_TOKENS:-false}"
+
   auth-server-db:
     image: postgres:13
     container_name: ${RECORD_SET_NAME:-rm}-auth-server-db
@@ -143,6 +184,7 @@ services:
 
   keycloak-config:
     image: hashicorp/terraform:light
+    container_name: ${RECORD_SET_NAME:-rm}-keycloak-config
     working_dir: /workspace
     entrypoint: ["/workspace/run.sh", "auth-server", "8080", "${KC_REALM}"]
     depends_on:
@@ -153,6 +195,9 @@ services:
       TF_VAR_kc_realm: "${KC_REALM:-record-manager}"
       TF_VAR_kc_url: "http://auth-server:8080/"
       TF_VAR_kc_access_token_lifespan: "${KC_ACCESS_TOKEN_LIFESPAN:-5m}"
+      TF_VAR_auth_proxy_client_secret: "${AUTH_PROXY_CLIENT_SECRET:?Set AUTH_PROXY_CLIENT_SECRET in .env}"
+      TF_VAR_auth_proxy_redirect_url: "${PUBLIC_ORIGIN:-http://localhost:${INTERNAL_HOST_PORT:-1235}}${APP_ROOT_PATH:-}/services/auth-proxy/oauth2/callback"
+      TF_VAR_auth_proxy_sign_out_url: "${PUBLIC_ORIGIN:-http://localhost:${INTERNAL_HOST_PORT:-1235}}${APP_ROOT_PATH:-}/services/auth-proxy/oauth2/sign_out"
     volumes:
       - ./keycloak-config:/workspace
 

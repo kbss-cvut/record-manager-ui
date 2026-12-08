@@ -67,12 +67,14 @@ are configured for both the Record Manager backend and frontend.
 To run the deployment for the first time, follow these steps:
 
 1. Create the `.env` file in directory [deploy/keycloak-auth](../deploy/keycloak-auth/docker-compose.yml) and set the following variables in it: `KC_ADMIN_USER`, `KC_ADMIN_PASSWORD`.
-2. Run `docker compose up -d db-server` first. It uses a script that creates GraphDB repositories needed by the system.
-3. Wait approximately 20s (check the log and wait for GraphDB to be fully up).
-4. Start the rest of the system by running `docker compose up -d --build` (`--build` is used because Record Manager backend needs to be build)
-5. Go to [http://localhost:1235/services/auth](http://localhost:1235/services/auth), login to the Keycloak admin console using `KC_ADMIN_USER` and `KC_ADMIN_PASSWORD`.
-6. Select realm `record-manager`.
-7. Add user accounts as necessary. Do not forget to assign them one of `ROLE_ADMIN` or `ROLE_USER` roles.
-8. Go to [http://localhost:1235/record-manger](http://localhost:1235/record-manger) and log in using one of the created user accounts.
+2. To secure the db-server, the service that stores the data, and the s-pipes engine, specify `AUTH_PROXY_CLIENT_SECRET`
+   `AUTH_PROXY_COOKIE_SECRET`. Set `AUTH_PROXY_COOKIE_SECURE` to "true" when PUBLIC_ORIGIN uses https, see [deploy/keycloak-auth/.env.example](../deploy/keycloak-auth/.env.example).
+3. Run `docker compose up -d db-server` first. It uses a script that creates GraphDB repositories needed by the system.
+4. Wait approximately 20s (check the log and wait for GraphDB to be fully up).
+5. Start the rest of the system by running `docker compose up -d --build` (`--build` is used because Record Manager backend needs to be build)
+6. Go to [http://localhost:1235/services/auth](http://localhost:1235/services/auth), login to the Keycloak admin console using `KC_ADMIN_USER` and `KC_ADMIN_PASSWORD`.
+7. Select realm `record-manager`.
+8. Add user accounts as necessary. Do not forget to assign them one of `ROLE_ADMIN` or `ROLE_USER` roles.
+9. Go to [http://localhost:1235/record-manger](http://localhost:1235/record-manger) and log in using one of the created user accounts.
 
 When running the deployment next time, just execute `docker compose up -d --build` and go to [http://localhost:1235/record-manger](http://localhost:1235/record-manger).
